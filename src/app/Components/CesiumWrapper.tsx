@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic'
 import React from 'react';
 import type { CesiumType } from '../types/cesium';
 import type { Position } from '../types/position';
+import type { TleObject } from '../utils/sgp4FromTle';
 
 const CesiumDynamicComponent = dynamic(() => import('./CesiumComponent'), {
     ssr: false
@@ -11,9 +12,8 @@ const CesiumDynamicComponent = dynamic(() => import('./CesiumComponent'), {
 
 export const CesiumWrapper: React.FunctionComponent<{
   positions: Position[];
-  tleLine1?: string;
-  tleLine2?: string;
-}> = ({ positions, tleLine1, tleLine2 }) => {
+  tleEntries?: TleObject[];
+}> = ({ positions, tleEntries }) => {
   const [CesiumJs, setCesiumJs] = React.useState<CesiumType | null>(null);
 
   React.useEffect(() => {
@@ -29,8 +29,7 @@ export const CesiumWrapper: React.FunctionComponent<{
     <CesiumDynamicComponent
       CesiumJs={CesiumJs}
       positions={positions}
-      tleLine1={tleLine1}
-      tleLine2={tleLine2}
+      tleEntries={tleEntries}
     />
   ) : null;
 };

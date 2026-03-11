@@ -5,4 +5,5 @@ alwaysApply: true
 
 # Copilot Instructions
 
-- Always follow the instructions in /.github/copilot-instructions.md
+- Always follow the workflow in `/.github/copilot-instructions.md`
+- Allow skills in `/docs/skills` to be used in the Plan Feature
