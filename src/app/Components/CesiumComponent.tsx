@@ -23,21 +23,6 @@ export const CesiumComponent: React.FunctionComponent<{
   const addedScenePrimitives = React.useRef<Cesium3DTileset[]>([]);
   const [isLoaded, setIsLoaded] = React.useState(false);
 
-  const resetCamera = React.useCallback(async () => {
-    // Set the initial camera to look at Seattle
-    // No need for dependancies since all data is static for this example.
-    if (cesiumViewer.current !== null) {
-      cesiumViewer.current.scene.camera.setView({
-        destination: CesiumJs.Cartesian3.fromDegrees(-122.3472, 47.598, 370),
-        orientation: {
-          heading: CesiumJs.Math.toRadians(10),
-          pitch: CesiumJs.Math.toRadians(-10),
-        },
-      });
-    }
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const cleanUpPrimitives = React.useCallback(() => {
     //On NextJS 13.4+, React Strict Mode is on by default.
@@ -64,23 +49,20 @@ export const CesiumComponent: React.FunctionComponent<{
         cesiumViewer.current.scene.primitives.add(osmBuildingsTileset);
       addedScenePrimitives.current.push(osmBuildingsTilesetPrimitive);
 
-      //Position camera per Sandcastle demo
-      resetCamera();
-
       //We'll also add our own data here (In Philadelphia) passed down from props as an example
-      positions.forEach((p) => {
-        cesiumViewer.current?.entities.add({
-          position: CesiumJs.Cartesian3.fromDegrees(p.lng, p.lat),
-          ellipse: {
-            semiMinorAxis: 50000.0,
-            semiMajorAxis: 50000.0,
-            height: 0,
-            material: CesiumJs.Color.RED.withAlpha(0.5),
-            outline: true,
-            outlineColor: CesiumJs.Color.BLACK,
-          },
-        });
-      });
+      // positions.forEach((p) => {
+      //   cesiumViewer.current?.entities.add({
+      //     position: CesiumJs.Cartesian3.fromDegrees(p.lng, p.lat),
+      //     ellipse: {
+      //       semiMinorAxis: 50000.0,
+      //       semiMajorAxis: 50000.0,
+      //       height: 0,
+      //       material: CesiumJs.Color.RED.withAlpha(0.5),
+      //       outline: true,
+      //       outlineColor: CesiumJs.Color.BLACK,
+      //     },
+      //   });
+      // });
 
       //Set loaded flag
       setIsLoaded(true);
