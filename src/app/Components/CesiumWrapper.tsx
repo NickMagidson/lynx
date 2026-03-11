@@ -9,25 +9,30 @@ const CesiumDynamicComponent = dynamic(() => import('./CesiumComponent'), {
     ssr: false
 });
 
-export const CesiumWrapper:React.FunctionComponent<{
-    positions: Position[]
-}> = ({
-    positions
-}) => {
-    const [CesiumJs, setCesiumJs] = React.useState<CesiumType | null>(null);
-    
-    React.useEffect(() => {
-        if (CesiumJs !== null) return
-        const CesiumImportPromise = import('cesium');
-        Promise.all([CesiumImportPromise]).then((promiseResults) => {
-            const { ...Cesium } = promiseResults[0];
-            setCesiumJs(Cesium);
-        });
-    }, [CesiumJs]);
+export const CesiumWrapper: React.FunctionComponent<{
+  positions: Position[];
+  tleLine1?: string;
+  tleLine2?: string;
+}> = ({ positions, tleLine1, tleLine2 }) => {
+  const [CesiumJs, setCesiumJs] = React.useState<CesiumType | null>(null);
 
-    return (
-        CesiumJs ? <CesiumDynamicComponent CesiumJs={CesiumJs} positions={positions} /> : null
-    )
-}
+  React.useEffect(() => {
+    if (CesiumJs !== null) return;
+    const CesiumImportPromise = import("cesium");
+    Promise.all([CesiumImportPromise]).then((promiseResults) => {
+      const { ...Cesium } = promiseResults[0];
+      setCesiumJs(Cesium);
+    });
+  }, [CesiumJs]);
+
+  return CesiumJs ? (
+    <CesiumDynamicComponent
+      CesiumJs={CesiumJs}
+      positions={positions}
+      tleLine1={tleLine1}
+      tleLine2={tleLine2}
+    />
+  ) : null;
+};
 
 export default CesiumWrapper;

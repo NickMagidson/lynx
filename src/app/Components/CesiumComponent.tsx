@@ -4,7 +4,7 @@ import React from "react";
 import type { CesiumType } from "../types/cesium";
 import { Cesium3DTileset, type Entity, type Viewer } from "cesium";
 import type { Position } from "../types/position";
-//NOTE: It is important to assign types using "import type", not "import"
+import { runOneSgp4ToLatLonAlt } from "../utils/sgp4FromTle";
 import { dateToJulianDate } from "../example_utils/date";
 //NOTE: This is required to get the stylings for default Cesium UI and controls
 import "cesium/Build/Cesium/Widgets/widgets.css";
@@ -14,15 +14,21 @@ if (typeof window !== "undefined") {
   (window as any).CESIUM_BASE_URL = "/cesium";
 }
 
+/** One orbit period in seconds (LEO ~90 min). Sample 1 step per second. */
+const ORBIT_PERIOD_SEC = 90 * 60;
+const ORBIT_WINDOW_ORBITS = 3;
+
 export const CesiumComponent: React.FunctionComponent<{
   CesiumJs: CesiumType;
   positions: Position[];
-}> = ({ CesiumJs, positions }) => {
+  tleLine1?: string;
+  tleLine2?: string;
+}> = ({ CesiumJs, positions, tleLine1, tleLine2 }) => {
   const cesiumViewer = React.useRef<Viewer | null>(null);
   const cesiumContainerRef = React.useRef<HTMLDivElement>(null);
   const addedScenePrimitives = React.useRef<Cesium3DTileset[]>([]);
+  const orbitEntityRef = React.useRef<Entity | null>(null);
   const [isLoaded, setIsLoaded] = React.useState(false);
-
 
   const cleanUpPrimitives = React.useCallback(() => {
     //On NextJS 13.4+, React Strict Mode is on by default.
@@ -49,22 +55,23 @@ export const CesiumComponent: React.FunctionComponent<{
         cesiumViewer.current.scene.primitives.add(osmBuildingsTileset);
       addedScenePrimitives.current.push(osmBuildingsTilesetPrimitive);
 
-      //We'll also add our own data here (In Philadelphia) passed down from props as an example
-      // positions.forEach((p) => {
-      //   cesiumViewer.current?.entities.add({
-      //     position: CesiumJs.Cartesian3.fromDegrees(p.lng, p.lat),
-      //     ellipse: {
-      //       semiMinorAxis: 50000.0,
-      //       semiMajorAxis: 50000.0,
-      //       height: 0,
-      //       material: CesiumJs.Color.RED.withAlpha(0.5),
-      //       outline: true,
-      //       outlineColor: CesiumJs.Color.BLACK,
-      //     },
-      //   });
-      // });
+      //Add any provided positions as simple point entities (static).
+      positions.forEach((p) => {
+        cesiumViewer.current?.entities.add({
+          position: CesiumJs.Cartesian3.fromDegrees(
+            p.lng,
+            p.lat,
+            p.height ?? 0
+          ),
+          point: {
+            pixelSize: 10,
+            color: CesiumJs.Color.YELLOW,
+            outlineColor: CesiumJs.Color.BLACK,
+            outlineWidth: 1,
+          },
+        });
+      });
 
-      //Set loaded flag
       setIsLoaded(true);
 
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,9 +106,83 @@ export const CesiumComponent: React.FunctionComponent<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, isLoaded]);
 
+  // When TLE is provided and viewer is ready: sample orbit at 1-second steps and add entity with SampledPositionProperty so it moves in real time (1 s UTC = 1 s in scene).
+  React.useEffect(() => {
+    if (
+      !isLoaded ||
+      !cesiumViewer.current ||
+      !tleLine1 ||
+      !tleLine2
+    ) {
+      return;
+    }
+
+    const viewer = cesiumViewer.current;
+    const Cesium = CesiumJs;
+
+    // Remove previous orbit entity if any
+    if (orbitEntityRef.current) {
+      viewer.entities.remove(orbitEntityRef.current);
+      orbitEntityRef.current = null;
+    }
+
+    const now = new Date();
+    const startTime = now.getTime();
+    const endTime =
+      startTime +
+      ORBIT_WINDOW_ORBITS * ORBIT_PERIOD_SEC * 1000;
+
+    const property = new Cesium.SampledPositionProperty(
+      Cesium.ReferenceFrame.FIXED
+    );
+
+    for (let t = startTime; t <= endTime; t += 1000) {
+      const date = new Date(t);
+      const result = runOneSgp4ToLatLonAlt(tleLine1, tleLine2, date);
+      if (!result) continue;
+      const jd = Cesium.JulianDate.fromDate(date);
+      const cartesian = Cesium.Cartesian3.fromDegrees(
+        result.lng,
+        result.lat,
+        result.height * 1000
+      );
+      property.addSample(jd, cartesian);
+    }
+
+    const entity = viewer.entities.add({
+      availability: new Cesium.TimeIntervalCollection([
+        new Cesium.TimeInterval({
+          start: Cesium.JulianDate.fromDate(new Date(startTime)),
+          stop: Cesium.JulianDate.fromDate(new Date(endTime)),
+        }),
+      ]),
+      position: property,
+      point: {
+        pixelSize: 10,
+        color: Cesium.Color.CYAN,
+        outlineColor: Cesium.Color.WHITE,
+        outlineWidth: 1,
+      },
+    });
+    orbitEntityRef.current = entity;
+
+    // Drive clock by real time: 1 second UTC = 1 second in the scene
+    viewer.clock.startTime = Cesium.JulianDate.fromDate(new Date(startTime));
+    viewer.clock.stopTime = Cesium.JulianDate.fromDate(new Date(endTime));
+    viewer.clock.currentTime = Cesium.JulianDate.fromDate(now);
+    viewer.clock.multiplier = 1;
+    viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER;
+
+    return () => {
+      if (orbitEntityRef.current && viewer) {
+        viewer.entities.remove(orbitEntityRef.current);
+        orbitEntityRef.current = null;
+      }
+    };
+  }, [isLoaded, CesiumJs, tleLine1, tleLine2]);
+
   //NOTE: Examples of typing... See above on "import type"
   const entities: Entity[] = [];
-  //NOTE: Example of a function that utilizes CesiumJs features
   const julianDate = dateToJulianDate(CesiumJs, new Date());
 
   return (
