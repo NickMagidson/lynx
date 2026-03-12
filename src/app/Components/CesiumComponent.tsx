@@ -139,7 +139,7 @@ export const CesiumComponent: React.FunctionComponent<{
         Cesium.ReferenceFrame.FIXED
       );
 
-      for (let t = startTime; t <= endTime; t += 1000) {
+      for (let t = startTime; t <= endTime; t += 10000) {
         const date = new Date(t);
         const result = runOneSgp4ToLatLonAlt(line1, line2, date);
         if (!result) continue;
@@ -177,7 +177,8 @@ export const CesiumComponent: React.FunctionComponent<{
     viewer.clock.currentTime = Cesium.JulianDate.fromDate(now);
     viewer.clock.multiplier = 1;
     viewer.clock.clockStep = Cesium.ClockStep.SYSTEM_CLOCK_MULTIPLIER;
-    viewer.clock.clockRange = Cesium.ClockRange.LOOP_STOP;
+    viewer.clock.shouldAnimate = true;
+    // viewer.clock.clockRange = Cesium.ClockRange.LOOP_STOP;
 
     return () => {
       orbitEntitiesRef.current.forEach((entity) => {
@@ -195,7 +196,7 @@ export const CesiumComponent: React.FunctionComponent<{
     <div
       ref={cesiumContainerRef}
       id="cesium-container"
-      style={{ height: "100vh", width: "100vw" }}
+      style={{ height: "calc(100vh - 56px)", width: "100vw" }}
     />
   );
 };

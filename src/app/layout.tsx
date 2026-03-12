@@ -13,7 +13,16 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <header className="navbar">
+          <div className="navbar-logo">Logo</div>
+          <nav className="navbar-menu">
+            <a href="#menu-item-1">Menu Item 1</a>
+            <a href="#menu-item-2">Menu Item 2</a>
+          </nav>
+        </header>
+        {children}
+      </body>
     </html>
   );
 }
