@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import Header from "./Components/Header";
 
 export const metadata: Metadata = {
   title: "Lynx3.0",
@@ -13,14 +14,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>
-        <header className="navbar">
-          <div className="navbar-logo">Logo</div>
-          <nav className="navbar-menu">
-            <a href="#menu-item-1">Menu Item 1</a>
-            <a href="#menu-item-2">Menu Item 2</a>
-          </nav>
-        </header>
+      <body style={{ fontFamily: '"TT Lakes Neue", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
+        <Header />
         {children}
       </body>
     </html>
