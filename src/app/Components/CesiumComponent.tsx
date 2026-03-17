@@ -4,6 +4,7 @@ import React from "react";
 import type { CesiumType } from "../types/cesium";
 import { Cesium3DTileset, type Entity, type Viewer } from "cesium";
 import type { Position } from "../types/position";
+import { useSelectedSatellite } from "../context/SelectedSatelliteContext";
 import type { TleObject } from "../utils/sgp4FromTle";
 import { runOneSgp4ToLatLonAlt } from "../utils/sgp4FromTle";
 import { dateToJulianDate } from "../example_utils/date";
@@ -28,7 +29,9 @@ export const CesiumComponent: React.FunctionComponent<{
   const cesiumContainerRef = React.useRef<HTMLDivElement>(null);
   const addedScenePrimitives = React.useRef<Cesium3DTileset[]>([]);
   const orbitEntitiesRef = React.useRef<Entity[]>([]);
+  const entityIdToTleRef = React.useRef<Map<string, TleObject>>(new Map());
   const [isLoaded, setIsLoaded] = React.useState(false);
+  const { selectedSatellite, setSelectedSatellite } = useSelectedSatellite();
 
   const cleanUpPrimitives = React.useCallback(() => {
     //On NextJS 13.4+, React Strict Mode is on by default.
@@ -131,7 +134,10 @@ export const CesiumComponent: React.FunctionComponent<{
       startTime +
       ORBIT_WINDOW_ORBITS * ORBIT_PERIOD_SEC * 1000;
 
-    for (const entry of tleEntries) {
+    entityIdToTleRef.current.clear();
+
+    for (let index = 0; index < tleEntries.length; index++) {
+      const entry = tleEntries[index];
       const { TLE_LINE1: line1, TLE_LINE2: line2, OBJECT_NAME: name } = entry;
       if (!line1 || !line2) continue;
 
@@ -152,7 +158,11 @@ export const CesiumComponent: React.FunctionComponent<{
         property.addSample(jd, cartesian);
       }
 
+      const entityId = `sat-${index}`;
+      entityIdToTleRef.current.set(entityId, entry);
+
       const entity = viewer.entities.add({
+        id: entityId,
         name: name ?? undefined,
         availability: new Cesium.TimeIntervalCollection([
           new Cesium.TimeInterval({
@@ -185,8 +195,59 @@ export const CesiumComponent: React.FunctionComponent<{
         viewer.entities.remove(entity);
       });
       orbitEntitiesRef.current = [];
+      entityIdToTleRef.current.clear();
     };
   }, [isLoaded, CesiumJs, tleEntries]);
+
+  // Click handler: pick entity and set selected satellite from context.
+  React.useEffect(() => {
+    if (!isLoaded || !cesiumViewer.current) return;
+
+    const viewer = cesiumViewer.current;
+    const Cesium = CesiumJs;
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+
+    handler.setInputAction((movement: { position: { x: number; y: number } }) => {
+      const position = new Cesium.Cartesian2(movement.position.x, movement.position.y);
+      const picked = viewer.scene.pick(position);
+      if (!Cesium.defined(picked) || !picked.id) return;
+      const entity = picked.id as Entity;
+      const id = typeof entity.id === "string" ? entity.id : undefined;
+      if (!id) return;
+      const tle = entityIdToTleRef.current.get(id);
+      if (tle) setSelectedSatellite(tle);
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    return () => {
+      handler.destroy();
+    };
+  }, [isLoaded, CesiumJs, setSelectedSatellite]);
+
+  // Highlight selected entity (larger, different color); reset others when selection cleared.
+  React.useEffect(() => {
+    if (!isLoaded || !cesiumViewer.current || !tleEntries?.length) return;
+
+    const Cesium = CesiumJs;
+    const entities = orbitEntitiesRef.current;
+    const selectedIndex =
+      selectedSatellite === null
+        ? -1
+        : tleEntries.findIndex(
+            (e) =>
+              e.TLE_LINE1 === selectedSatellite.TLE_LINE1 &&
+              e.TLE_LINE2 === selectedSatellite.TLE_LINE2
+          );
+
+    entities.forEach((entity, i) => {
+      if (!entity.point) return;
+      entity.point.pixelSize = new Cesium.ConstantProperty(
+        i === selectedIndex ? 8 : 4
+      );
+      entity.point.color = new Cesium.ConstantProperty(
+        i === selectedIndex ? Cesium.Color.CYAN : Cesium.Color.WHITE
+      );
+    });
+  }, [isLoaded, CesiumJs, tleEntries, selectedSatellite]);
 
   //NOTE: Examples of typing... See above on "import type"
   const entities: Entity[] = [];

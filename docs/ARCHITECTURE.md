@@ -25,6 +25,7 @@ Cesium assets are copied into `public/cesium` via the `copy-cesium` script refer
   - `layout.tsx`: root layout, global HTML structure, global CSS import.
   - `page.tsx`: main page that renders the primary content.
   - `Components/`: React components used by pages, including Cesium integration components.
+  - `context/`: React context providers (e.g. `SelectedSatelliteContext`) for shared state used by Cesium and UI.
 - `public/`
   - static assets served by Next.js, including the copied Cesium build under `public/cesium`.
 - `docs/`
@@ -48,7 +49,7 @@ Cesium assets are copied into `public/cesium` via the `copy-cesium` script refer
   - Isolated in dedicated React components under `src/app/Components` (e.g. a Cesium viewer component).
   - These components:
     - own the lifecycle of Cesium viewer instances
-    - connect to data sources and UI controls via props/state.
+    - connect to data sources and UI controls via props/state or shared context (e.g. selected satellite).
 
 ---
 
@@ -57,6 +58,7 @@ Cesium assets are copied into `public/cesium` via the `copy-cesium` script refer
 - Data should:
   - flow top‑down via props or clearly defined context/providers.
   - be fetched in predictable locations (page/server components or dedicated hooks/utilities), then passed into UI/Cesium components.
+- Shared UI/scene state (e.g. the currently selected satellite) is held in React context (`SelectedSatelliteContext`) so that the Cesium viewer (click-to-select) and UI (info panel, future search) stay in sync without prop drilling.
 - Cesium‑specific data transformations should live close to the Cesium integration components, not scattered across unrelated modules.
 
 ---
