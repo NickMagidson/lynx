@@ -45,23 +45,38 @@ export function runOneSgp4Calculation(
   return result;
 }
 
+export type SatRec = ReturnType<typeof twoline2satrec>;
+
+function satrecHasError(satrec: SatRec): boolean {
+  const code = (satrec as { error?: number }).error;
+  return code !== undefined && code !== 0;
+}
+
 /**
- * Runs one SGP4 propagation and converts the result into geodetic
- * latitude/longitude/height (WGS‑84) suitable for visualization.
+ * Parses a TLE pair once. Use with {@link propagateSatrecToLatLonAlt} when sampling
+ * many times for the same satellite (avoids re-parsing on every timestep).
  */
-export function runOneSgp4ToLatLonAlt(
+export function parseTleToSatrec(
   line1: string,
-  line2: string,
-  date: Date = new Date()
-): { lat: number; lng: number; height: number } | null {
+  line2: string
+): SatRec | null {
   const satrec = twoline2satrec(line1, line2);
+  if (satrecHasError(satrec)) {
+    return null;
+  }
+  return satrec;
+}
+
+/**
+ * Propagates an existing SGP4 record to geodetic lat/lng/height (WGS‑84).
+ */
+export function propagateSatrecToLatLonAlt(
+  satrec: SatRec,
+  date: Date
+): { lat: number; lng: number; height: number } | null {
   const positionAndVelocity = propagate(satrec, date);
 
   if (positionAndVelocity === null || positionAndVelocity.position == null) {
-    console.error(
-      "SGP4 propagation (geodetic) failed:",
-      (satrec as { error?: number }).error
-    );
     return null;
   }
 
@@ -73,5 +88,29 @@ export function runOneSgp4ToLatLonAlt(
   const height = positionGd.height;
 
   return { lat, lng, height };
+}
+
+/**
+ * Runs one SGP4 propagation and converts the result into geodetic
+ * latitude/longitude/height (WGS‑84) suitable for visualization.
+ */
+export function runOneSgp4ToLatLonAlt(
+  line1: string,
+  line2: string,
+  date: Date = new Date()
+): { lat: number; lng: number; height: number } | null {
+  const satrec = parseTleToSatrec(line1, line2);
+  if (!satrec) {
+    console.error("SGP4 TLE parse (geodetic) failed");
+    return null;
+  }
+  const result = propagateSatrecToLatLonAlt(satrec, date);
+  if (!result) {
+    console.error(
+      "SGP4 propagation (geodetic) failed:",
+      (satrec as { error?: number }).error
+    );
+  }
+  return result;
 }
 

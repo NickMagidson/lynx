@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import Header from "./Components/Header";
+import { CesiumControlsProvider } from "./context/CesiumControlsContext";
 
 export const metadata: Metadata = {
   title: "Lynx3.0",
@@ -15,8 +16,10 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body style={{ fontFamily: '"TT Lakes Neue", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}>
-        <Header />
-        {children}
+        <CesiumControlsProvider>
+          <Header />
+          {children}
+        </CesiumControlsProvider>
       </body>
     </html>
   );

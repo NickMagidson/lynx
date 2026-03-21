@@ -6,8 +6,12 @@ import { Cesium3DTileset, type Entity, type Viewer } from "cesium";
 import type { Position } from "../types/position";
 import { useSelectedSatellite } from "../context/SelectedSatelliteContext";
 import type { TleObject } from "../utils/sgp4FromTle";
-import { runOneSgp4ToLatLonAlt } from "../utils/sgp4FromTle";
+import {
+  parseTleToSatrec,
+  propagateSatrecToLatLonAlt,
+} from "../utils/sgp4FromTle";
 import { dateToJulianDate } from "../example_utils/date";
+import { useCesiumControls } from "../context/CesiumControlsContext";
 //NOTE: This is required to get the stylings for default Cesium UI and controls
 import "cesium/Build/Cesium/Widgets/widgets.css";
 
@@ -16,9 +20,12 @@ if (typeof window !== "undefined") {
   (window as any).CESIUM_BASE_URL = "/cesium";
 }
 
-/** One orbit period in seconds (LEO ~90 min). Sample 1 step per second. */
+/** LEO nominal period for sampling window (~90 min). */
 const ORBIT_PERIOD_SEC = 90 * 60;
-const ORBIT_WINDOW_ORBITS = 3;
+/** Shorter window = fewer samples and faster startup. */
+const ORBIT_WINDOW_ORBITS = 2;
+/** Coarser steps = fewer SGP4 samples per satellite (was 10s). */
+const SAMPLE_STEP_MS = 60_000;
 
 export const CesiumComponent: React.FunctionComponent<{
   CesiumJs: CesiumType;
@@ -32,6 +39,8 @@ export const CesiumComponent: React.FunctionComponent<{
   const entityIdToTleRef = React.useRef<Map<string, TleObject>>(new Map());
   const [isLoaded, setIsLoaded] = React.useState(false);
   const { selectedSatellite, setSelectedSatellite } = useSelectedSatellite();
+  const { setControls } = useCesiumControls();
+  const hasBootstrappedSceneRef = React.useRef(false);
 
   const cleanUpPrimitives = React.useCallback(() => {
     //On NextJS 13.4+, React Strict Mode is on by default.
@@ -44,42 +53,48 @@ export const CesiumComponent: React.FunctionComponent<{
     addedScenePrimitives.current = [];
   }, []);
 
-  const initializeCesiumJs = React.useCallback(async () => {
-    if (cesiumViewer.current !== null) {
-      //Using the Sandcastle example below
-      //https://sandcastle.cesium.com/?src=3D%20Tiles%20Feature%20Styling.html
-      const osmBuildingsTileset = await CesiumJs.createOsmBuildingsAsync();
+  const initializeCesiumJs = React.useCallback(() => {
+    const viewer = cesiumViewer.current;
+    if (viewer === null || hasBootstrappedSceneRef.current) {
+      return;
+    }
+    hasBootstrappedSceneRef.current = true;
 
-      //Clean up potentially already-existing primitives.
-      cleanUpPrimitives();
+    cleanUpPrimitives();
 
-      //Adding tile and adding to addedScenePrimitives to keep track and delete in-case of a re-render.
-      const osmBuildingsTilesetPrimitive =
-        cesiumViewer.current.scene.primitives.add(osmBuildingsTileset);
-      addedScenePrimitives.current.push(osmBuildingsTilesetPrimitive);
-
-      //Add any provided positions as simple point entities (static).
-      positions.forEach((p) => {
-        cesiumViewer.current?.entities.add({
-          position: CesiumJs.Cartesian3.fromDegrees(
-            p.lng,
-            p.lat,
-            p.height ?? 0
-          ),
-          point: {
-            pixelSize: 10,
-            color: CesiumJs.Color.YELLOW,
-            outlineColor: CesiumJs.Color.BLACK,
-            outlineWidth: 1,
-          },
-        });
+    // OSM buildings load in the background so the globe can mark ready without waiting on ion.
+    CesiumJs.createOsmBuildingsAsync()
+      .then((osmBuildingsTileset) => {
+        if (cesiumViewer.current === null || cesiumViewer.current.isDestroyed()) {
+          return;
+        }
+        const primitive = cesiumViewer.current.scene.primitives.add(
+          osmBuildingsTileset
+        );
+        addedScenePrimitives.current.push(primitive);
+      })
+      .catch(() => {
+        /* optional layer; ignore load failure */
       });
 
-      setIsLoaded(true);
+    positions.forEach((p) => {
+      viewer.entities.add({
+        position: CesiumJs.Cartesian3.fromDegrees(
+          p.lng,
+          p.lat,
+          p.height ?? 0
+        ),
+        point: {
+          pixelSize: 5,
+          color: CesiumJs.Color.YELLOW,
+          outlineColor: CesiumJs.Color.BLACK,
+          outlineWidth: 1,
+        },
+      });
+    });
 
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }
-  }, [positions]);
+    setIsLoaded(true);
+  }, [positions, cleanUpPrimitives, CesiumJs]);
 
   React.useEffect(() => {
     if (cesiumViewer.current === null && cesiumContainerRef.current) {
@@ -92,6 +107,16 @@ export const CesiumComponent: React.FunctionComponent<{
         //Using the Sandcastle example below
         //https://sandcastle.cesium.com/?src=3D%20Tiles%20Feature%20Styling.html
         terrain: CesiumJs.Terrain.fromWorldTerrain(),
+        animation: false,
+        timeline: false,
+        geocoder: false,
+        homeButton: false,
+        sceneModePicker: false,
+        baseLayerPicker: false,
+        navigationHelpButton: false,
+        infoBox: false,
+        selectionIndicator: false,
+        fullscreenButton: false,
       });
 
       //NOTE: Example of configuring a Cesium viewer
@@ -109,7 +134,7 @@ export const CesiumComponent: React.FunctionComponent<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [positions, isLoaded]);
 
-  // When tleEntries are provided and viewer is ready: sample each orbit at 1-second steps and add one entity per TLE with SampledPositionProperty so they move in real time (1 s UTC = 1 s in scene).
+  // When tleEntries are provided and viewer is ready: sample orbits (coarse steps) and add one entity per TLE with SampledPositionProperty so they move in real time.
   React.useEffect(() => {
     if (!isLoaded || !cesiumViewer.current) {
       return;
@@ -141,13 +166,17 @@ export const CesiumComponent: React.FunctionComponent<{
       const { TLE_LINE1: line1, TLE_LINE2: line2, OBJECT_NAME: name } = entry;
       if (!line1 || !line2) continue;
 
+      const satrec = parseTleToSatrec(line1, line2);
+      if (!satrec) continue;
+
       const property = new Cesium.SampledPositionProperty(
         Cesium.ReferenceFrame.FIXED
       );
 
-      for (let t = startTime; t <= endTime; t += 10000) {
+      let samplesAdded = 0;
+      for (let t = startTime; t <= endTime; t += SAMPLE_STEP_MS) {
         const date = new Date(t);
-        const result = runOneSgp4ToLatLonAlt(line1, line2, date);
+        const result = propagateSatrecToLatLonAlt(satrec, date);
         if (!result) continue;
         const jd = Cesium.JulianDate.fromDate(date);
         const cartesian = Cesium.Cartesian3.fromDegrees(
@@ -156,7 +185,10 @@ export const CesiumComponent: React.FunctionComponent<{
           result.height * 1000
         );
         property.addSample(jd, cartesian);
+        samplesAdded += 1;
       }
+
+      if (samplesAdded === 0) continue;
 
       const entityId = `sat-${index}`;
       entityIdToTleRef.current.set(entityId, entry);
@@ -248,6 +280,25 @@ export const CesiumComponent: React.FunctionComponent<{
       );
     });
   }, [isLoaded, CesiumJs, tleEntries, selectedSatellite]);
+
+  // Expose viewer controls (currently only reset view) via context so UI can trigger them.
+  React.useEffect(() => {
+    if (!isLoaded || !cesiumViewer.current) {
+      return;
+    }
+
+    const viewer = cesiumViewer.current;
+
+    setControls({
+      resetView: () => {
+        viewer.camera.flyHome(1.5);
+      },
+    });
+
+    return () => {
+      setControls({});
+    };
+  }, [isLoaded, setControls]);
 
   //NOTE: Examples of typing... See above on "import type"
   const entities: Entity[] = [];

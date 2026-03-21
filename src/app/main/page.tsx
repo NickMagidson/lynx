@@ -1,12 +1,21 @@
+import fs from "fs";
+import path from "path";
 import CesiumWrapper from "../Components/CesiumWrapper";
 import SatelliteInfoPanel from "../Components/SatelliteInfoPanel";
 import { SelectedSatelliteProvider } from "../context/SelectedSatelliteContext";
-import mainData from "@/data/main.json";
-import type { TleObject } from "../utils/sgp4FromTle";
+import { parseTleTextFile } from "../utils/parseTleTextFile";
 
-const tleEntries = mainData.filter(
-  (e: { TLE_LINE1?: string; TLE_LINE2?: string }) => e.TLE_LINE1 && e.TLE_LINE2
-) as TleObject[];
+/** Limit satellites passed to the client for load time and scene performance. */
+const MAX_TLE_ENTRIES = 20000;
+
+const tleFilePath = path.join(
+  process.cwd(),
+  "src/data/TLE_3_21_2026.txt"
+);
+
+const tleEntries = parseTleTextFile(
+  fs.readFileSync(tleFilePath, "utf-8")
+).slice(0, MAX_TLE_ENTRIES);
 
 export default function MainPage() {
   return (
